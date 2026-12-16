@@ -20,6 +20,16 @@
     idb(db => { try { const q = db.transaction('s').objectStore('s').get('slot-' + S.romId); q.onsuccess = () => q.result ? (S.slot = q.result, apply(S.slot)) : flash('Нет сохранения'); } catch (e) { flash('Нет сохранения'); } });
   }
   MD.act.togglePause = togglePause; MD.act.toggleMute = toggleMute; MD.act.doSave = doSave; MD.act.doLoad = doLoad;
+  // мгновенная доставка pad в worker при нажатии (не ждать rAF)
+  MD._pushPad = function () {
+    if (!S.g) return;
+    const v = (S.g.pad && S.g.pad[0]) | 0;
+    window.__pad = v;
+    if (wk) try { wk.postMessage({ type: 'pad', v }); } catch (e) {}
+  };
+  const _upd = MD.updatePad;
+  MD.updatePad = function () { const v = _upd(); if (MD._pushPad) MD._pushPad(); return v; };
+
   $('save').onclick = doSave; $('load').onclick = doLoad; $('pause').onclick = togglePause; $('mute').onclick = toggleMute;
 
   function header(rom) { return new TextDecoder().decode(rom.subarray(0x120, 0x150)).replace(/\s+/g, ' ').trim(); }
@@ -92,14 +102,23 @@
   }
   function wloop() {
     if (!S.running || !wk) return; requestAnimationFrame(wloop);
-    MD.updatePad(); const v = S.g.pad[0]; if (v !== S.lastPad) { S.lastPad = v; wk.postMessage({ type: 'pad', v }); }
+    MD.updatePad();
+    // Always send pad each frame so short presses / missed change-detect never stick
+    const v = (S.g && S.g.pad && S.g.pad[0]) | 0;
+    wk.postMessage({ type: 'pad', v });
+    S.lastPad = v;
+    window.__pad = v;
     const f = S.pf; if (f) { S.pf = null; present({ fb: f.fb, fbW: f.fbW, activeLines: f.h }); }
   }
   function loop(now) {
     if (!S.running) return; requestAnimationFrame(loop); if (S.paused) { S.last = now; return; }
     const g = S.g, tFrame = performance.now(); S.acc += Math.min(now - S.last, 100); S.last = now;
     let n = 0;
-    while (S.acc >= S.FRAME && n < 4) { MD.updatePad(); g.render = S.acc < 2 * S.FRAME; g.runFrame(); S.acc -= S.FRAME; n++; sendAudio(); }
+    while (S.acc >= S.FRAME && n < 4) {
+      MD.updatePad();
+      window.__pad = g.pad[0] | 0;
+      g.render = S.acc < 2 * S.FRAME; g.runFrame(); S.acc -= S.FRAME; n++; sendAudio();
+    }
     g.render = true; if (n === 4) S.acc = 0;
     if (n) present(g);
     window.__frames = g.frame; window.__audioFrames = S.snd.wpos; if (n) { const dt = performance.now() - tFrame; window.__ms = (window.__ms || dt) * 0.95 + dt * 0.05; }

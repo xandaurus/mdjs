@@ -26,7 +26,10 @@ function tick() {
   const t0 = now; acc += Math.min(now - last, 100); last = now;
   let n = 0;
   try {
-    while (acc >= FRAME && n < 4) { g.pad[0] = pad; g.render = acc < 2 * FRAME; g.runFrame(); acc -= FRAME; n++; sendAudio(); }
+    while (acc >= FRAME && n < 4) {
+      g.pad[0] = pad | 0;
+      g.render = acc < 2 * FRAME; g.runFrame(); acc -= FRAME; n++; sendAudio();
+    }
     g.render = true; if (n === 4) acc = 0;
   } catch (e) { failed = true; postMessage({ type: 'error', message: String(e && e.message || e) }); return; }
   if (n) { const dt = performance.now() - t0; ms = (ms || dt) * 0.95 + dt * 0.05; postFrame(); }
