@@ -13,11 +13,15 @@ button,label.b{background:var(--ac);color:#fff;border:0;border-radius:8px;paddin
 #msg,.help{color:var(--mut);font-size:13px;max-width:700px;text-align:center}
 #touch{box-sizing:border-box;width:min(100%,960px);display:flex;justify-content:space-between;align-items:center;padding:8px 4px;touch-action:none;user-select:none;-webkit-user-select:none}
 #touch[hidden]{display:none}
-#touch b{display:flex;align-items:center;justify-content:center;background:rgba(110,168,255,.25);border:2px solid var(--ac);border-radius:50%;width:56px;height:56px;font-weight:600;font-size:18px}
+#touch b{display:flex;align-items:center;justify-content:center;background:rgba(110,168,255,.25);border:2px solid var(--ac);border-radius:50%;width:56px;height:56px;font-weight:600;font-size:18px;cursor:pointer;pointer-events:auto;-webkit-user-select:none;user-select:none}
 .dp{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(3,58px);gap:4px}
 .dp [data-d=up]{grid-area:1/2}.dp [data-d=left]{grid-area:2/1}.dp [data-d=right]{grid-area:2/3}.dp [data-d=down]{grid-area:3/2}
-.bt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:260px}
+.bt{display:flex;gap:10px;align-items:center;flex-wrap:nowrap;justify-content:flex-end}
+.btn-col{display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:auto}
+.row{display:flex;gap:8px;align-items:center;pointer-events:auto}
+.row.abc{gap:10px}
 #touch b.st{border-radius:12px;width:70px;height:36px;font-size:12px}
+#touch b.sm{width:28px;height:28px;font-size:12px;font-weight:600}
 #stage{width:min(100%,960px);display:flex;flex-direction:column;align-items:center}
 #stage #screen{width:100%}
 #fsbar{position:absolute;top:calc(env(safe-area-inset-top) + 6px);right:8px;display:flex;gap:6px;z-index:5;opacity:.55}
@@ -32,16 +36,16 @@ body.fs #touch{width:100%;padding:8px 12px calc(8px + env(safe-area-inset-bottom
  body.fs #stage{justify-content:center;flex-direction:row}
  body.fs #stage #screen{height:100dvh;width:auto;max-width:100vw}
  body.fs #touch{position:absolute;width:auto;left:0;right:0;bottom:0;padding:0 calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));margin:0;pointer-events:none}
- body.fs #touch b{pointer-events:auto;background:rgba(110,168,255,.18)}
- body.fs #touch .dp,body.fs #touch .bt{pointer-events:none}
+ body.fs #touch .dp{pointer-events:auto}
+ body.fs #touch .dp b{pointer-events:none;background:rgba(110,168,255,.18)}
+ body.fs #touch .bt,body.fs #touch .btn-col,body.fs #touch .row{pointer-events:none}
+ body.fs #touch b[data-k]{pointer-events:auto;background:rgba(110,168,255,.18)}
 }
 #stage,#touch,#touch *,#screen,#fsbar,#fsbar *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
 #fsbar button,#ctl button{touch-action:manipulation;-webkit-touch-callout:none}
 #touch b,#ctl button{-webkit-user-select:none;user-select:none}
 .dp{touch-action:none;position:relative}
 #touch b.on{background:rgba(110,168,255,.7);color:#fff}
-body.fs #touch .dp{pointer-events:auto}
-body.fs #touch .dp b{pointer-events:none}
 
 /* ---- Фильтры ---- */
 #stage{position:relative}

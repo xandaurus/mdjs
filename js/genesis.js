@@ -17,9 +17,11 @@ class Genesis {
     this.pal = reg === 'auto' ? det.pal : reg === 'pal';
     this.version = this.pal ? 0xE0 : (reg === 'auto' && det.japan ? 0x20 : 0xA0);   // bit7 overseas, bit6 PAL, bit5 no expansion
     this.zram = new Uint8Array(0x2000); this.z80busReq = 0; this.z80reset = 0; this.sound = null;
-    // pads: bit set = pressed. bits: 0 U,1 D,2 L,3 R,4 B,5 C,6 A,7 START
+    // pads: bit set = pressed. bits: 0 U,1 D,2 L,3 R,4 B,5 C,6 A,7 START, 8 X,9 Y,10 Z,11 MODE
     this.pad = [0, 0];
     this.ioData = [0x7F, 0x7F, 0x7F]; this.ioCtrl = [0, 0, 0];
+    // 6-button pad state: phase counter + last TH + cycle stamp for timeout (~1.5 ms)
+    this.padPhase = [0, 0]; this.padTh = [1, 1]; this.padThCycle = [0, 0];
     // VDP
     this.vram = new Uint8Array(0x10000); this.cram = new Uint16Array(64); this.vsram = new Uint16Array(40);
     this.vreg = new Uint8Array(32); this.vcode = 0; this.vaddr = 0; this.vpending = false; this.vfirst = 0;
@@ -82,7 +84,9 @@ class Genesis {
     this.write8(a, v >> 8); this.write8(a + 1, v & 0xFF);
   }
   write32(a, v) { this.write16(a, v >>> 16); this.write16(a + 2, v & 0xFFFF); }
-  // ---------------- I/O (3-button pads)
+  // ---------------- I/O (3- and 6-button pads)
+  // Protocol: TH (bit6 of data reg) edges advance phase. After ~1.5 ms without edge, phase resets to 0.
+  // Phases (TH level): 0/2 high=CBRLDU, 1/3 low=SA00DU, 4 low=SA0000 (id), 5 high=ZYXM__, 6 low=SA1111, 7 high=CBRLDU
   ioRead(a) {
     const r = a & 0x1F;
     if (r === 1) return this.version;
@@ -90,9 +94,28 @@ class Genesis {
       const i = (r - 3) >> 1;
       if (i > 1) return this.ioData[2] | 0x80;
       const th = (this.ioData[i] & 0x40) ? 1 : 0; const p = this.pad[i];
+      // timeout ~1.5 ms ≈ 11500 master cycles (NTSC ~7.67 MHz)
+      const now = this.cpu ? this.cpu.cycles : 0;
+      if (now - this.padThCycle[i] > 11500) this.padPhase[i] = 0;
+      const phase = this.padPhase[i];
       let v;
-      if (th) v = 0x40 | (((p & 0x20) ? 0 : 1) << 5) | (((p & 0x10) ? 0 : 1) << 4) | ((~p >> 3 & 1) << 3) | ((~p >> 2 & 1) << 2) | ((~p >> 1 & 1) << 1) | (~p & 1);
-      else v = (((p & 0x80) ? 0 : 1) << 5) | (((p & 0x40) ? 0 : 1) << 4) | ((~p >> 1 & 1) << 1) | (~p & 1);
+      if (phase === 4) {
+        // 6-btn id: directions forced low, A/Start as usual
+        v = (((p & 0x80) ? 0 : 1) << 5) | (((p & 0x40) ? 0 : 1) << 4);
+      } else if (phase === 5) {
+        // Z Y X Mode on D0..D3 (low = pressed); B/C high (bits 4-5)
+        v = 0x40 | 0x30
+          | (((p & 0x400) ? 0 : 1))        // Z -> bit0 (Up pin)
+          | (((p & 0x200) ? 0 : 1) << 1)   // Y -> bit1 (Down)
+          | (((p & 0x100) ? 0 : 1) << 2)   // X -> bit2 (Left)
+          | (((p & 0x800) ? 0 : 1) << 3);  // Mode -> bit3 (Right)
+      } else if (phase === 6) {
+        v = 0x0F | (((p & 0x80) ? 0 : 1) << 5) | (((p & 0x40) ? 0 : 1) << 4);
+      } else if (th) {
+        v = 0x40 | (((p & 0x20) ? 0 : 1) << 5) | (((p & 0x10) ? 0 : 1) << 4) | ((~p >> 3 & 1) << 3) | ((~p >> 2 & 1) << 2) | ((~p >> 1 & 1) << 1) | (~p & 1);
+      } else {
+        v = (((p & 0x80) ? 0 : 1) << 5) | (((p & 0x40) ? 0 : 1) << 4) | ((~p >> 1 & 1) << 1) | (~p & 1);
+      }
       const c = this.ioCtrl[i];
       return ((this.ioData[i] & c) | (v & ~c)) & 0xFF;
     }
@@ -101,7 +124,21 @@ class Genesis {
   }
   ioWrite(a, v) {
     const r = a & 0x1F;
-    if (r >= 3 && r <= 7 && (r & 1)) this.ioData[(r - 3) >> 1] = v & 0xFF;
+    if (r >= 3 && r <= 7 && (r & 1)) {
+      const i = (r - 3) >> 1;
+      const prev = this.ioData[i];
+      this.ioData[i] = v & 0xFF;
+      if (i <= 1) {
+        const th = (v & 0x40) ? 1 : 0;
+        const now = this.cpu ? this.cpu.cycles : 0;
+        if (now - this.padThCycle[i] > 11500) this.padPhase[i] = 0;
+        if (th !== this.padTh[i]) {
+          this.padTh[i] = th;
+          this.padThCycle[i] = now;
+          this.padPhase[i] = (this.padPhase[i] + 1) & 7;
+        }
+      }
+    }
     else if (r >= 9 && r <= 0xD && (r & 1)) this.ioCtrl[(r - 9) >> 1] = v & 0xFF;
   }
   // ---------------- VDP (state + DMA; rendering is stage 6b)
@@ -197,6 +234,10 @@ class Genesis {
       if (this.sound) this.slice(this.t); else cpu.runUntil(this.t);
     }
     this.frame++;
+    // Всегда догоняем звуковой буфер до текущего времени 68k.
+    // Иначе при редких записях в YM/PSG (или паузах между ними) samples не генерируются —
+    // очередь AudioWorklet пустеет, звук пропадает или слышны только отдельные сэмплы (DAC/голос).
+    if (this.sound) this.sound.syncYM();
   }
   slice(end) {   // interleave 68k and Z80 in short slices
     const cpu = this.cpu, s = this.sound;

@@ -83,8 +83,9 @@ class YM2612 {
       case 0x25: this.ta = (this.ta & 0x3FC) | (v & 3); break;
       case 0x26: this.tb = v; break;
       case 0x27: {
-        if ((v & 1) && !this.taOn) this.taCnt = 1024 - this.ta; this.taOn = v & 1;
-        if ((v & 2) && !this.tbOn) this.tbCnt = (256 - this.tb) * 16; this.tbOn = (v >> 1) & 1;
+        // Timer A: (1024-TA)*18 sample periods; Timer B: (256-TB)*288 sample periods
+        if ((v & 1) && !this.taOn) this.taCnt = (1024 - this.ta) * 18; this.taOn = v & 1;
+        if ((v & 2) && !this.tbOn) this.tbCnt = (256 - this.tb) * 288; this.tbOn = (v >> 1) & 1;
         this.taEn = (v >> 2) & 1; this.tbEn = (v >> 3) & 1;
         if (v & 0x10) this.status &= ~1; if (v & 0x20) this.status &= ~2;
         const m = (v >> 6) & 3; if (m !== this.mode3) { this.mode3 = m; this.updInc(2); } break;
@@ -135,10 +136,14 @@ class YM2612 {
         default: R = Math.min(63, 4 * op.rr + 2 + kcs);
       }
       if (R < 2) continue;
+      // shift: rates 0..47 update every 2^(11-R/4) EG ticks; rates ≥48 every tick
       let sh = 11 - (R >> 2); if (sh < 0) sh = 0;
       if (cnt & ((1 << sh) - 1)) continue;
-      let row; if (R < 48) row = R & 3; else if (R < 60) row = 4 + (R - 48); else row = 16; // rows of 8
-      let inc = EGINC[row * 8 + ((cnt >> sh) & 7)];
+      // BUGFIX: было `R & 3` — использовались только 4 строки таблицы на все rates 0..47,
+      // из‑за этого attack/decay почти всегда были неверными и FM-каналы звучали тихо/молчали.
+      // Правильно: номер строки = R>>2 (0..15), для R≥60 — максимальная строка 16.
+      let row = R >> 2; if (R >= 60) row = 16; else if (row > 15) row = 15;
+      let inc = EGINC[row * 8 + ((cnt >> sh) & 7)] || 0;
       if (op.state === ATT) {
         if (R >= 62) { op.env = 0; } else op.env += ((~op.env) * inc) >> 4;
         if (op.env <= 0) { op.env = 0; op.state = DEC; }
@@ -155,9 +160,9 @@ class YM2612 {
     return SIN[idx] * EXP[e] * 4095;
   }
   generate() {   // returns [L,R] in this.l / this.r (about +-32768 for full-scale single channel*..)
-    // timers (one tick per sample)
-    if (this.taOn && --this.taCnt <= 0) { this.taCnt = 1024 - this.ta; if (this.taEn) this.status |= 1; }
-    if (this.tbOn && --this.tbCnt <= 0) { this.tbCnt = (256 - this.tb) * 16; if (this.tbEn) this.status |= 2; }
+    // timers (one sample = one tick of the countdown; periods match real YM2612)
+    if (this.taOn && --this.taCnt <= 0) { this.taCnt += (1024 - this.ta) * 18; if (this.taCnt <= 0) this.taCnt = (1024 - this.ta) * 18; if (this.taEn) this.status |= 1; }
+    if (this.tbOn && --this.tbCnt <= 0) { this.tbCnt += (256 - this.tb) * 288; if (this.tbCnt <= 0) this.tbCnt = (256 - this.tb) * 288; if (this.tbEn) this.status |= 2; }
     // envelope clock every 3 samples
     if (++this.egTimer >= 3) { this.egTimer = 0; this.egCnt = (this.egCnt + 1) & 0xFFF; for (let c = 0; c < 6; c++) this.stepEnv(c); }
     // LFO
